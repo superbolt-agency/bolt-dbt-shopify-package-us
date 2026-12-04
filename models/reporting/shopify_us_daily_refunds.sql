@@ -45,7 +45,8 @@ WITH
     order_customer AS 
     (SELECT order_id, customer_id, cancelled_at, customer_order_index
     FROM {{ ref('shopify_us_orders') }}
-    WHERE 1=1
+    LEFT JOIN giftcard_deduction USING(order_id)
+    WHERE giftcard_only = 'false'  -- same order set as shopify_daily_sales_by_order
     AND (order_tags !~* '{{ var("order_tags_keyword_exclusion")}}' OR order_tags IS NULL)
     AND (email !~* '{{ var("email_address_exclusion")}}' OR email IS NULL)
     {%- if var('financial_status') != 'dummy' %}
@@ -71,5 +72,6 @@ WITH
 SELECT *,
     {{ get_date_parts('date') }}
 FROM refunds
-LEFT JOIN order_customer USING(order_id)
+-- inner join: only refunds of orders that pass the client's order filters, like gross sales
+INNER JOIN order_customer USING(order_id)
 --WHERE cancelled_at is null

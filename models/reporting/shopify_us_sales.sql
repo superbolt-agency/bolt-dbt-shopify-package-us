@@ -168,7 +168,7 @@ WITH sales_and_refunds_data AS (
         NULL AS repeat_net_customers
 
     FROM {{ ref('shopify_us_daily_refunds') }}
-    WHERE 1=1
+    WHERE customer_id IS NOT NULL  -- guest orders are left out of gross above, so their refunds are too
     {%- if var('canceled_orders') != 'included' %}
     AND cancelled_at IS NULL
     {%- endif %}
