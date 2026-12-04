@@ -4,7 +4,23 @@
         {{column_name}} at time zone '{{var("time_zone")}}' as {{column_name}}
 
 {%- elif table_name == 'order' %}
-    {%- if column_name in ('id','name') -%}
+    {%- if column_name.endswith('_zip') -%}
+        {#- elt/privacy.py short_zip rule (US 5 digits, UK/CA outward code, IE 3-character routing key, others unchanged),
+            for orders created from the rule date on. Older orders keep the ZIP as stored while legal review is open. -#}
+        {%- set z = "TRIM(" ~ column_name ~ ")" -%}
+        {%- set cc = "UPPER(COALESCE(" ~ column_name | replace('_zip', '_country_code') ~ ", ''))" -%}
+        CASE
+            WHEN created_at < '{{ var("shopify_zip_shorten_from", "2026-11-24") }}' THEN {{column_name}}
+            WHEN {{cc}} = 'US' OR ({{cc}} = '' AND {{z}} ~ '^[0-9]{5}(-[0-9]{4})?$') THEN LEFT({{z}}, 5)
+            WHEN {{cc}} = 'IE' THEN LEFT(REPLACE({{z}}, ' ', ''), 3)
+            WHEN {{cc}} IN ('GB', 'UK', 'CA') THEN
+                CASE WHEN {{z}} LIKE '% %' THEN SPLIT_PART({{z}}, ' ', 1)
+                     WHEN LEN({{z}}) > 3 THEN LEFT({{z}}, LEN({{z}}) - 3)
+                     ELSE {{z}} END
+            ELSE {{z}}
+        END as {{column_name}}
+
+    {%- elif column_name in ('id','name') -%}
         {{column_name}} as order_{{column_name}}
 
 
