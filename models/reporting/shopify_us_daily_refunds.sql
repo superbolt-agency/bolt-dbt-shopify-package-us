@@ -71,5 +71,6 @@ WITH
 SELECT *,
     {{ get_date_parts('date') }}
 FROM refunds
-LEFT JOIN order_customer USING(order_id)
+-- inner join: only refunds of orders that pass the client's order filters, like gross sales
+INNER JOIN order_customer USING(order_id)
 --WHERE cancelled_at is null
