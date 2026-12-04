@@ -8,14 +8,11 @@
 
 {%- set date_granularity_list = ['day','week','month','quarter','year'] -%}
 
-{#- Reprocess from the start of the year containing (max date - 30d), minus 6 days (see incremental_start). Reading whole
-    periods keeps the week/month/quarter/year roll-ups complete; data older than the
-    30-day lookback does not change. Run with --full-refresh periodically to refresh
-    historical rows affected by late changes outside the window. -#}
-
-{#- Window start: the start of the year containing (max date - 30d), minus 6 days so the week that spans New Year
-    is read whole. The final SELECT only writes rows dated on/after it, so no partial period overwrites a complete
-    one (same fix as the Google Ads / Bing packages). -#}
+{#- Reprocess from the start of the year containing (max date - 30d), minus 6 days so the week that spans New Year
+    is read whole; the final SELECT only writes rows dated on/after that start, so no partial period overwrites a
+    complete one. Reading whole periods keeps the week/month/quarter/year roll-ups complete; data older than the
+    30-day lookback does not change. Run with --full-refresh periodically to refresh historical rows affected by
+    late changes outside the window. -#}
 {%- set incremental_start = "dateadd(day, -6, date_trunc('year', (select dateadd(day,-30,max(date)) from " ~ ref('shopify_us_daily_sales_by_order') ~ "))::date)" -%}
 
 WITH
