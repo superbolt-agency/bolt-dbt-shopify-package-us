@@ -8,10 +8,15 @@
 
 {%- set date_granularity_list = ['day','week','month','quarter','year'] -%}
 
-{#- Reprocess from the start of the year containing (max date - 30d). Reading whole
+{#- Reprocess from the start of the year containing (max date - 30d), minus 6 days (see incremental_start). Reading whole
     periods keeps the week/month/quarter/year roll-ups complete; data older than the
     30-day lookback does not change. Run with --full-refresh periodically to refresh
     historical rows affected by late changes outside the window. -#}
+
+{#- Window start: the start of the year containing (max date - 30d), minus 6 days so the week that spans New Year
+    is read whole. The final SELECT only writes rows dated on/after it, so no partial period overwrites a complete
+    one (same fix as the Google Ads / Bing packages). -#}
+{%- set incremental_start = "dateadd(day, -6, date_trunc('year', (select dateadd(day,-30,max(date)) from " ~ ref('shopify_us_daily_sales_by_order') ~ "))::date)" -%}
 
 WITH
     orders AS
@@ -23,7 +28,7 @@ WITH
     (SELECT *
     FROM {{ ref('shopify_us_daily_sales_by_order_line_item') }}
     {%- if is_incremental() %}
-    WHERE date >= date_trunc('year', (select dateadd(day,-30,max(date)) from {{ ref('shopify_us_daily_sales_by_order') }}))::date
+    WHERE date >= {{ incremental_start }}
     {%- endif %}
     ),
     products AS 
@@ -103,7 +108,7 @@ WITH
  FROM {{ ref('shopify_us_daily_refunds_by_product') }}
     WHERE cancelled_at is null
     {%- if is_incremental() %}
-    AND date >= date_trunc('year', (select dateadd(day,-30,max(date)) from {{ ref('shopify_us_daily_sales_by_order') }}))::date
+    AND date >= {{ incremental_start }}
     {%- endif %}
     GROUP BY date_granularity, dg, product_title, product_type
     ),
@@ -193,6 +198,9 @@ SELECT
     md5(date_granularity||'_'||dg||'_'||coalesce(product_title,'')||'_'||coalesce(product_type,'')) as unique_key
 FROM sales_{{date_granularity}} s
 FULL JOIN refunds_{{date_granularity}} r USING(date_granularity, dg, product_title, product_type)
+{%- if is_incremental() %}
+WHERE dg >= {{ incremental_start }}
+{%- endif %}
 GROUP BY date_granularity, date, product_title, product_type
 {% if not loop.last %}UNION ALL
 {% endif %}
