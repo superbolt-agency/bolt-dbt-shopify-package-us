@@ -206,7 +206,7 @@ FULL JOIN refunds_{{date_granularity}} r USING(date_granularity, dg, product_tit
 {%- if is_incremental() %}
 WHERE dg >= {{ incremental_start }}
 {%- endif %}
-GROUP BY date_granularity, date, product_title, product_type
+GROUP BY date_granularity, dg, product_title, product_type
 {% if not loop.last %}UNION ALL
 {% endif %}
  {%- endfor %}
