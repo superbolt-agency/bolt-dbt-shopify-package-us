@@ -184,11 +184,13 @@ WITH
         order_id,
         refund_id,
         processed_at as refund_date,
-        CASE WHEN refund_kind ~* 'refund_discrepancy' THEN COALESCE(refund_amount,0) ELSE 0 END AS amount_discrepancy_refund,
-        CASE WHEN refund_kind ~* 'refund_discrepancy' THEN COALESCE(refund_tax_amount,0) ELSE 0 END AS tax_amount_discrepancy_refund,
-        CASE WHEN refund_kind ~* 'shipping_refund' THEN COALESCE(refund_amount,0) ELSE 0 END AS amount_shipping_refund,
-        CASE WHEN refund_kind ~* 'shipping_refund' THEN COALESCE(refund_tax_amount,0) ELSE 0 END AS tax_amount_shipping_refund
+        SUM(CASE WHEN refund_kind ~* 'refund_discrepancy' THEN COALESCE(refund_amount,0) ELSE 0 END) AS amount_discrepancy_refund,
+        SUM(CASE WHEN refund_kind ~* 'refund_discrepancy' THEN COALESCE(refund_tax_amount,0) ELSE 0 END) AS tax_amount_discrepancy_refund,
+        SUM(CASE WHEN refund_kind ~* 'shipping_refund' THEN COALESCE(refund_amount,0) ELSE 0 END) AS amount_shipping_refund,
+        SUM(CASE WHEN refund_kind ~* 'shipping_refund' THEN COALESCE(refund_tax_amount,0) ELSE 0 END) AS tax_amount_shipping_refund
         FROM refund_staging LEFT JOIN adjustment_staging USING(refund_id)
+        -- one row per refund: a refund with several adjustments must not repeat its line refunds
+        GROUP BY 1,2,3
     ),
 
     refund_adjustment_line_refund AS 
@@ -204,6 +206,7 @@ WITH
         COALESCE(quantity_refund,0) AS quantity_refund,
         amount_discrepancy_refund::FLOAT*(COALESCE(product_revenue::FLOAT/NULLIF(line_revenue::FLOAT,0),0)) AS amount_discrepancy_refund,
         tax_amount_discrepancy_refund::FLOAT*(COALESCE(product_revenue::FLOAT/NULLIF(line_revenue::FLOAT,0),0)) AS tax_amount_discrepancy_refund,
+        -- shortcut: shipping is split by product revenue share, so shipping-only refunds (no line items) drop out; add an unallocated row if by-product shipping must tie to shopify_refunds
         amount_shipping_refund::FLOAT*(COALESCE(product_revenue::FLOAT/NULLIF(line_revenue::FLOAT,0),0)) AS amount_shipping_refund,
         tax_amount_shipping_refund::FLOAT*(COALESCE(product_revenue::FLOAT/NULLIF(line_revenue::FLOAT,0),0)) AS tax_amount_shipping_refund,
         COALESCE(subtotal_refund,0) AS subtotal_refund,

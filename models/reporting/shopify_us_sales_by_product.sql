@@ -1,7 +1,8 @@
+{#- unique_key is the period: each run replaces whole periods, so a renamed or retitled product leaves no stale row -#}
 {{ config (
     alias = target.database + '_shopify_us_sales_by_product',
     materialized = 'incremental',
-    unique_key = 'unique_key',
+    unique_key = ['date_granularity', 'date'],
     incremental_strategy = 'delete+insert',
     on_schema_change = 'append_new_columns'
 )}}
@@ -86,7 +87,8 @@ WITH
         total_tax_item, 
         shipping_price_item, 
         total_revenue_item,
-        order_tags
+        order_tags,
+        {{ get_date_parts('date') }}
     FROM sales_interm LEFT JOIN products USING(product_id,variant_id)
     ),
     
@@ -95,7 +97,7 @@ WITH
     refunds_{{date_granularity}} AS 
     (SELECT 
         '{{date_granularity}}' as date_granularity,
-        DATE_TRUNC('{{date_granularity}}', date) as dg,
+        {{date_granularity}} as dg,
         product_title,
         product_type,
         SUM(COALESCE(subtotal_refund,0)) as subtotal_refund,
@@ -103,7 +105,10 @@ WITH
         SUM(COALESCE(tax_refund,0)) as tax_refund,
         SUM(COALESCE(subtotal_refund,0)-COALESCE(shipping_refund,0)-COALESCE(tax_refund,0)) as total_refund
  FROM {{ ref('shopify_us_daily_refunds_by_product') }}
-    WHERE cancelled_at is null
+    WHERE 1=1
+    {%- if var('canceled_orders') != 'included' %}
+    AND cancelled_at IS NULL
+    {%- endif %}
     {%- if is_incremental() %}
     AND date >= {{ incremental_start }}
     {%- endif %}
@@ -113,7 +118,7 @@ WITH
     sales_{{date_granularity}} AS 
     (SELECT 
         '{{date_granularity}}' as date_granularity,
-        DATE_TRUNC('{{date_granularity}}', date) as dg,
+        {{date_granularity}} as dg,
         product_title,
         product_type,
         COALESCE(COUNT(DISTINCT(order_id)),0) as orders,
@@ -146,8 +151,10 @@ WITH
         COALESCE(SUM(CASE WHEN customer_order_index = 1 THEN subtotal_revenue_item+COALESCE(total_tax_item,0)+COALESCE(shipping_price_item,0) END),0) as first_order_total_sales,
         COALESCE(SUM(CASE WHEN customer_order_index > 1 THEN subtotal_revenue_item+COALESCE(total_tax_item,0)+COALESCE(shipping_price_item,0) END),0) as repeat_order_total_sales
     FROM sales
-    WHERE cancelled_at is null
-    AND customer_id is not null
+    WHERE customer_id is not null
+    {%- if var('canceled_orders') != 'included' %}
+    AND cancelled_at IS NULL
+    {%- endif %}
     GROUP BY date_granularity, dg, product_title, product_type)
     {%- if not loop.last %},{%- endif %}
     {%- endfor %}
@@ -155,7 +162,7 @@ WITH
 {% for date_granularity in date_granularity_list -%}
 SELECT 
     date_granularity,
-    dg as date,
+    dg::timestamp as date,  -- kept a timestamp, as before
     product_title,
     product_type,
     SUM(COALESCE(orders,0)) as orders,
@@ -192,6 +199,7 @@ SELECT
     SUM(coalesce(r.tax_refund,0)) as tax_returns,
     SUM(COALESCE(s.subtotal_sales,0) - coalesce(r.subtotal_refund,0)) as net_sales,
     SUM(COALESCE(s.total_sales,0) - coalesce(r.total_refund,0)) as total_net_sales,
+    -- informational only: the merge key is (date_granularity, date), see config
     md5(date_granularity||'_'||dg||'_'||coalesce(product_title,'')||'_'||coalesce(product_type,'')) as unique_key
 FROM sales_{{date_granularity}} s
 FULL JOIN refunds_{{date_granularity}} r USING(date_granularity, dg, product_title, product_type)
