@@ -206,6 +206,7 @@ WITH
         COALESCE(quantity_refund,0) AS quantity_refund,
         amount_discrepancy_refund::FLOAT*(COALESCE(product_revenue::FLOAT/NULLIF(line_revenue::FLOAT,0),0)) AS amount_discrepancy_refund,
         tax_amount_discrepancy_refund::FLOAT*(COALESCE(product_revenue::FLOAT/NULLIF(line_revenue::FLOAT,0),0)) AS tax_amount_discrepancy_refund,
+        -- shortcut: shipping is split by product revenue share, so shipping-only refunds (no line items) drop out; add an unallocated row if by-product shipping must tie to shopify_refunds
         amount_shipping_refund::FLOAT*(COALESCE(product_revenue::FLOAT/NULLIF(line_revenue::FLOAT,0),0)) AS amount_shipping_refund,
         tax_amount_shipping_refund::FLOAT*(COALESCE(product_revenue::FLOAT/NULLIF(line_revenue::FLOAT,0),0)) AS tax_amount_shipping_refund,
         COALESCE(subtotal_refund,0) AS subtotal_refund,

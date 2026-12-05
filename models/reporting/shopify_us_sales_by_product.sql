@@ -162,7 +162,7 @@ WITH
 {% for date_granularity in date_granularity_list -%}
 SELECT 
     date_granularity,
-    dg as date,
+    dg::timestamp as date,  -- kept a timestamp, as before
     product_title,
     product_type,
     SUM(COALESCE(orders,0)) as orders,
@@ -199,6 +199,7 @@ SELECT
     SUM(coalesce(r.tax_refund,0)) as tax_returns,
     SUM(COALESCE(s.subtotal_sales,0) - coalesce(r.subtotal_refund,0)) as net_sales,
     SUM(COALESCE(s.total_sales,0) - coalesce(r.total_refund,0)) as total_net_sales,
+    -- informational only: the merge key is (date_granularity, date), see config
     md5(date_granularity||'_'||dg||'_'||coalesce(product_title,'')||'_'||coalesce(product_type,'')) as unique_key
 FROM sales_{{date_granularity}} s
 FULL JOIN refunds_{{date_granularity}} r USING(date_granularity, dg, product_title, product_type)
