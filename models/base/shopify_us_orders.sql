@@ -126,6 +126,13 @@ WITH
     order_raw_data AS
     ({{ dbt_utils.union_relations(relations = order_raw_tables) }}),
 
+    -- gift-card-only orders are not sales; orders with no line items count as not included either (same as reporting before)
+    giftcard AS
+    (SELECT order_id, SUM(quantity) = SUM(CASE WHEN gift_card IS TRUE THEN quantity ELSE 0 END) as giftcard_only
+    FROM {{ ref('shopify_us_line_items') }}
+    GROUP BY 1
+    ),
+
     orders AS
     (SELECT
 
@@ -290,23 +297,31 @@ WITH
     )
     {%- endif %}
 
+-- is_included is computed one level down: Redshift cannot use a same-SELECT alias in a window PARTITION BY
 SELECT *,
-    processed_at::date as order_date,
-    {{ get_date_parts('order_date') }},
-    COALESCE(total_discounts/NULLIF(gross_revenue,0),0) as discount_rate,
     -- exclude cancelled orders vs Shopify includes cancelled orders
-    MIN(CASE WHEN cancelled_at IS NULL THEN order_date END) OVER (PARTITION BY customer_id) as customer_first_order_date,
-    MAX(CASE WHEN cancelled_at IS NULL THEN order_date END) OVER (PARTITION BY customer_id) as customer_last_order_date,
+    MIN(CASE WHEN cancelled_at IS NULL AND is_included THEN order_date END) OVER (PARTITION BY customer_id) as customer_first_order_date,
+    MAX(CASE WHEN cancelled_at IS NULL AND is_included THEN order_date END) OVER (PARTITION BY customer_id) as customer_last_order_date,
     -- order_date is a DATE, so a customer's orders on the same day tie. Without a unique tie-break which one gets index 1 is
     -- arbitrary and can change on every rebuild (first vs repeat order gross sales then wobble between builds). order_id is
     -- unique and increases with creation time, so it makes the index deterministic without changing any order that is not in a tie.
-    CASE WHEN cancelled_at IS NULL THEN ROW_NUMBER() OVER (PARTITION BY customer_id, cancelled_at IS NULL ORDER BY order_date, order_id) END as customer_order_index,
+    CASE WHEN cancelled_at IS NULL AND is_included THEN ROW_NUMBER() OVER (PARTITION BY customer_id, cancelled_at IS NULL AND is_included ORDER BY order_date, order_id) END as customer_order_index,
     order_id as unique_key
-FROM orders
-LEFT JOIN discount USING(order_id)
-LEFT JOIN shipping USING(order_id)
-LEFT JOIN tags USING(order_id)
-LEFT JOIN refund USING(order_id)
-{%- if has_fulfillment %}
-LEFT JOIN fulfillment USING(order_id)
-{%- endif %}
+FROM
+    (SELECT *,
+        processed_at::date as order_date,
+        {{ get_date_parts('order_date') }},
+        COALESCE(total_discounts/NULLIF(gross_revenue,0),0) as discount_rate,
+        -- the order set reporting counts (client filters, no gift-card-only orders). First/repeat and acquisition date are
+        -- computed over this set only, so a free sample, POS or excluded-country order no longer makes the real first purchase "repeat".
+        COALESCE(giftcard_only = false AND {{ shopify_order_filter() }}, false) as is_included
+    FROM orders
+    LEFT JOIN discount USING(order_id)
+    LEFT JOIN shipping USING(order_id)
+    LEFT JOIN tags USING(order_id)
+    LEFT JOIN refund USING(order_id)
+    LEFT JOIN giftcard USING(order_id)
+    {%- if has_fulfillment %}
+    LEFT JOIN fulfillment USING(order_id)
+    {%- endif %}
+    )

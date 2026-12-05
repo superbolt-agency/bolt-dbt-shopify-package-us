@@ -76,28 +76,8 @@ WITH giftcard_deduction AS
 
     FROM {{ ref('shopify_us_orders') }}
     LEFT JOIN giftcard_deduction USING(order_id)
-    WHERE giftcard_only = 'false'
+    WHERE is_included
     --AND cancelled_at IS NULL
-    AND (order_tags !~* '{{ var("order_tags_keyword_exclusion")}}' OR order_tags IS NULL)
-    AND (email !~* '{{ var("email_address_exclusion")}}' OR email IS NULL)
-    {%- if var('financial_status') != 'dummy' %}
-    AND financial_status ~* '{{ var("financial_status")}}'
-    {%- endif %}
-    {%- if var('order_test') != 'dummy' %}
-    AND "test" !~* '{{ var("order_test")}}'
-    {%- endif %}
-    {%- if var('shipping_countries_excluded') != 'dummy' %}
-    AND (shipping_address_country_code NOT IN ({{ shipping_country_exclusion_list }}) OR shipping_address_country_code IS NULL)
-    {%- endif %}
-    {%- if var('shipping_countries_included') != 'dummy' %}
-    AND shipping_address_country_code IN ({{ shipping_country_inclusion_list }})
-    {%- endif %}
-    {%- if var('sales_channel_exclusion') != 'dummy' %}
-    AND (source_name NOT IN ({{ sales_channel_exclusion_list }}) OR source_name IS NULL)
-    {%- endif %}
-    {%- if var('sales_channel_inclusion') != 'dummy' %}
-    AND source_name IN ({{ sales_channel_inclusion_list }})
-    {%- endif %}
     {%- if is_incremental() %}
     -- 30-day lookback: order-level fields (financial_status, cancellations, refunds) can
     -- still change within this window. Run --full-refresh periodically for late changes.
