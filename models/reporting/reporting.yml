@@ -1,0 +1,34 @@
+version: 2
+
+# Key checks on the reporting grains clients read. warn first: run with `dbt test --select <model>`.
+models:
+  - name: shopify_us_sales
+    columns:
+      - name: unique_key
+        data_tests:
+          - unique:
+              config:
+                severity: warn
+          - not_null:
+              config:
+                severity: warn
+  - name: shopify_us_daily_sales_by_order
+    columns:
+      - name: unique_key
+        data_tests:
+          - unique:
+              config:
+                severity: warn
+          - not_null:
+              config:
+                severity: warn
+  - name: shopify_us_sales_by_product
+    columns:
+      - name: unique_key
+        data_tests:
+          - unique:
+              config:
+                severity: warn
+          - not_null:
+              config:
+                severity: warn
